@@ -66,6 +66,10 @@ PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/ueventd.smdk4x12.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.smdk4x12.rc \
     $(N80XX_PATH)/rootdir/modules.load.normal:$(TARGET_COPY_OUT_VENDOR)/etc/modules.load.normal
 
+# Firmware
+PRODUCT_COPY_FILES += \
+    $(N80XX_PATH)/firmware/bcm47511a0_patch.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/bcm47511a0_patch.bin
+
 # Permissions
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.screen.landscape.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.screen.landscape.xml \

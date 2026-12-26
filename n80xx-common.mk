@@ -53,6 +53,10 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/configs/sensors.conf:$(TARGET_COPY_OUT_VENDOR)/etc/sensors/sensors.conf
 
+# Touch
+PRODUCT_PACKAGES += \
+    vendor.lineage.touch-service.n80xx
+
 # Rootdir
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_RAMDISK)/fstab.smdk4x12 \

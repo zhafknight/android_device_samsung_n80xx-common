@@ -1,0 +1,4 @@
+service vendor.touch-hal /vendor/bin/hw/vendor.lineage.touch-service.n80xx
+    class hal
+    user system
+    group system

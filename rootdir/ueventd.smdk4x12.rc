@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+/sys/class/backlight/backlight brightness 0660 system system
+/sys/class/backlight/backlight bl_power 0660 system system
+
+/dev/gnss0 0660 gps gps
+/dev/lirc0 0660 system system
+/dev/cpu_dma_latency 0660 system system
+
+/dev/bus/usb/* 0660 radio usb
+/dev/block/mmcblk0p7 0440 radio radio
+/dev/tun 0666 system vpn
+
+/sys/devices/platform/modem active_state 0664 radio radio
+/sys/devices/platform/modem cp_wake 0664 radio radio
+/sys/devices/platform/modem reset 0220 radio radio
+/sys/devices/platform/soc/12580000.usb ehci_power 0664 radio radio

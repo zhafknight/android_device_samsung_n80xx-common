@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+$(call inherit-product, device/samsung/smdk4412-common/common.mk)
+$(call inherit-product, frameworks/native/build/tablet-10in-xhdpi-2048-dalvik-heap.mk)
+
+N80XX_PATH := device/samsung/n80xx-common
+
+# Display
+TARGET_SCREEN_WIDTH := 1280
+TARGET_SCREEN_HEIGHT := 800
+PRODUCT_AAPT_CONFIG := normal large xlarge mdpi
+PRODUCT_AAPT_PREF_CONFIG := mdpi
+
+# Characteristics
+PRODUCT_CHARACTERISTICS := tablet

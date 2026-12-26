@@ -22,3 +22,9 @@ PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/init.recovery.n80xx.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.smdk4x12.rc \
     $(N80XX_PATH)/rootdir/ueventd.smdk4x12.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.smdk4x12.rc \
     $(N80XX_PATH)/rootdir/modules.load.normal:$(TARGET_COPY_OUT_VENDOR)/etc/modules.load.normal
+
+# Permissions
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.screen.landscape.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.screen.landscape.xml \
+    frameworks/native/data/etc/android.hardware.touchscreen.multitouch.distinct.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.distinct.xml \
+    frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml

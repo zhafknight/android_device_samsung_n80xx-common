@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# source                                    mount      type  mount options               fs_mgr flags
+/dev/block/platform/dw_mmc/by-name/SYSTEM   /system    ext4  ro,noatime                  wait
+/dev/block/platform/dw_mmc/by-name/HIDDEN   /vendor    ext4  ro,noatime                  wait
+/dev/block/platform/dw_mmc/by-name/EFS      /efs       ext4  noatime,nosuid,nodev        wait,check
+/dev/block/platform/dw_mmc/by-name/CACHE    /cache     ext4  noatime,nosuid,nodev        wait,check
+/dev/block/platform/dw_mmc/by-name/USERDATA /data      ext4  noatime,nosuid,nodev        wait,check
+/dev/block/platform/dw_mmc/by-name/OTA      /misc      emmc  defaults                    defaults
+/dev/block/platform/dw_mmc/by-name/BOOT     /boot      emmc  defaults                    recoveryonly
+/dev/block/platform/dw_mmc/by-name/RECOVERY /recovery  emmc  defaults                    recoveryonly
+/dev/block/platform/dw_mmc/by-name/RADIO    /modem     emmc  defaults                    recoveryonly

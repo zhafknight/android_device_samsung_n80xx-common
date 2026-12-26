@@ -30,6 +30,10 @@ PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/configs/sec_keyboard.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/sec_keyboard.idc \
     $(N80XX_PATH)/configs/sec_keyboard.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/sec_keyboard.kl
 
+# Media
+PRODUCT_COPY_FILES += \
+    $(N80XX_PATH)/configs/media/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml
+
 # Rootdir
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_RAMDISK)/fstab.smdk4x12 \

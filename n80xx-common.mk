@@ -17,4 +17,6 @@ PRODUCT_CHARACTERISTICS := tablet
 # Rootdir
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_RAMDISK)/fstab.smdk4x12 \
-    $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.smdk4x12
+    $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.smdk4x12 \
+    $(N80XX_PATH)/rootdir/init.n80xx.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.smdk4x12.rc \
+    $(N80XX_PATH)/rootdir/init.recovery.n80xx.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.smdk4x12.rc

@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+
+import /vendor/etc/init/hw/init.smdk4412.usb.rc
+
+on init
+    setprop sys.usb.controller 12480000.usb
+    symlink /mnt/vendor/efs /efs
+
+on fs
+    mkdir /mnt/vendor/efs 0771 radio system
+    mount_all /vendor/etc/fstab.smdk4x12 --early
+    mount tmpfs tmpfs /metadata size=16m
+    restorecon /metadata
+
+on post-fs
+    chmod 0222 /sys/kernel/debug/tracing/trace_marker
+
+on late-fs
+    mount_all /vendor/etc/fstab.smdk4x12 --late
+
+on early-boot
+    chown system system /sys/devices/platform/soc/138c0000.i2c/i2c-6/6-0056/epen_gestures
+    chmod 0660 /sys/devices/platform/soc/138c0000.i2c/i2c-6/6-0056/epen_gestures
+    chown root camera /sys/devices/platform/soc/soc:camera@11800000/subdev_conf_mode
+    chmod 0664 /sys/devices/platform/soc/soc:camera@11800000/subdev_conf_mode
+    mkdir /config/usb_gadget/g1/configs/b.1/strings/0x409 0770 system system
+    chown system system /config/usb_gadget/g1/configs/b.1/strings/0x409
+    chown system system /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration
+    chown system graphics /sys/class/backlight/backlight/brightness
+    chmod 0664 /sys/class/backlight/backlight/brightness
+    chown system graphics /sys/class/backlight/backlight/bl_power
+    chmod 0664 /sys/class/backlight/backlight/bl_power
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+
+on boot
+    # Only for adopted SD cards: set after /data is mounted so fs_mgr leaves it alone
+    setprop external_storage.casefold.enabled 1
+
+    write /sys/block/zram0/comp_algorithm lz4
+    write /proc/sys/vm/page-cluster 0
+    swapon_all /vendor/etc/fstab.smdk4x12
+    chown system system /sys/class/devfreq/13000000.gpu/min_freq
+    chmod 0664 /sys/class/devfreq/13000000.gpu/min_freq
+    chown system system /sys/class/devfreq/13000000.gpu/max_freq
+    chmod 0664 /sys/class/devfreq/13000000.gpu/max_freq
+    chown system system /sys/devices/platform/i2c-13/i2c-14/14-0050/ir_send
+    chmod 0220 /sys/devices/platform/i2c-13/i2c-14/14-0050/ir_send
+
+on property:sys.boot_completed=1
+    setprop vendor.powerhal.init 1
+
+on post-fs-data
+    exec_background u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -s -d /vendor/lib/modules --all=/vendor/etc/modules.load.normal

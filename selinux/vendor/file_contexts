@@ -32,3 +32,6 @@
 /dev/block/mmcblk0p12                                     u:object_r:userdata_block_device:s0
 /dev/block/by-name/USERDATA                               u:object_r:userdata_block_device:s0
 /dev/block/platform/soc/12550000\.mmc/by-name/USERDATA    u:object_r:userdata_block_device:s0
+
+/(vendor|system/vendor)/bin/hw/android\.hardware\.gnss-service\.n80xx    u:object_r:hal_gnss_default_exec:s0
+/data/vendor/gnss(/.*)?    u:object_r:vendor_gnss_data_file:s0

@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+cc_library_static {
+    name: "libn80xx_gps_position",
+    vendor: true,
+    host_supported: true,
+    srcs: ["GpsPosition.cpp", "Lnav.cpp"],
+    export_include_dirs: ["."],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}

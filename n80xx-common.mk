@@ -23,6 +23,10 @@ PRODUCT_PACKAGES += \
     ucm2_p4note_hifi \
     ucm2_p4note_voicecall
 
+# GPS
+PRODUCT_PACKAGES += \
+    android.hardware.gnss-service.n80xx
+
 # Input
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/configs/gpio-keys.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/gpio-keys.kl \

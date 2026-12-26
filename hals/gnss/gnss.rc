@@ -1,0 +1,8 @@
+service vendor.gnss-n80xx /vendor/bin/hw/android.hardware.gnss-service.n80xx
+    class hal
+    user gps
+    group gps
+    interface aidl android.hardware.gnss.IGnss/default
+
+on post-fs-data
+    mkdir /data/vendor/gnss 0770 gps gps

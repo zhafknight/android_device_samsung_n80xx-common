@@ -14,6 +14,9 @@ PRODUCT_AAPT_PREF_CONFIG := mdpi
 # Characteristics
 PRODUCT_CHARACTERISTICS := tablet
 
+# Overlays
+DEVICE_PACKAGE_OVERLAYS += $(N80XX_PATH)/overlay
+
 # Rootdir
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_RAMDISK)/fstab.smdk4x12 \

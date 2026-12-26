@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+
+prebuilt_etc {
+    name: "ucm2_p4note_conf",
+    src: "conf.d/p4note/p4note.conf",
+    filename_from_src: true,
+    sub_dir: "alsa/ucm2/conf.d/p4note",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "ucm2_p4note_hifi",
+    src: "Samsung/p4note/HiFi.conf",
+    filename_from_src: true,
+    sub_dir: "alsa/ucm2/Samsung/p4note",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "ucm2_p4note_voicecall",
+    src: "Samsung/p4note/VoiceCall.conf",
+    filename_from_src: true,
+    sub_dir: "alsa/ucm2/Samsung/p4note",
+    vendor: true,
+}

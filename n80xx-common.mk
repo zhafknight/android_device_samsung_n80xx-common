@@ -17,6 +17,12 @@ PRODUCT_CHARACTERISTICS := tablet
 # Overlays
 DEVICE_PACKAGE_OVERLAYS += $(N80XX_PATH)/overlay
 
+# Audio
+PRODUCT_PACKAGES += \
+    ucm2_p4note_conf \
+    ucm2_p4note_hifi \
+    ucm2_p4note_voicecall
+
 # Input
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/configs/gpio-keys.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/gpio-keys.kl \

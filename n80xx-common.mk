@@ -17,6 +17,10 @@ PRODUCT_CHARACTERISTICS := tablet
 # Overlays
 DEVICE_PACKAGE_OVERLAYS += $(N80XX_PATH)/overlay
 
+# Input
+PRODUCT_COPY_FILES += \
+    $(N80XX_PATH)/configs/gpio-keys.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/gpio-keys.kl
+
 # Rootdir
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_RAMDISK)/fstab.smdk4x12 \

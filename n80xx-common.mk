@@ -20,7 +20,9 @@ DEVICE_PACKAGE_OVERLAYS += $(N80XX_PATH)/overlay
 # Input
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/configs/gpio-keys.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/gpio-keys.kl \
-    $(N80XX_PATH)/configs/sec_e-pen.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/sec_e-pen.idc
+    $(N80XX_PATH)/configs/sec_e-pen.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/sec_e-pen.idc \
+    $(N80XX_PATH)/configs/sec_keyboard.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/sec_keyboard.idc \
+    $(N80XX_PATH)/configs/sec_keyboard.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/sec_keyboard.kl
 
 # Rootdir
 PRODUCT_COPY_FILES += \

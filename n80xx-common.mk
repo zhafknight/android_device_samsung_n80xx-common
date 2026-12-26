@@ -34,6 +34,16 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/configs/media/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml
 
+# Sensors
+PRODUCT_PACKAGES += \
+    android.hardware.sensor.accelerometer.prebuilt.xml \
+    android.hardware.sensor.compass.prebuilt.xml \
+    android.hardware.sensor.gyroscope.prebuilt.xml \
+    android.hardware.sensor.light.prebuilt.xml
+
+PRODUCT_COPY_FILES += \
+    $(N80XX_PATH)/configs/sensors.conf:$(TARGET_COPY_OUT_VENDOR)/etc/sensors/sensors.conf
+
 # Rootdir
 PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/rootdir/fstab.n80xx:$(TARGET_COPY_OUT_RAMDISK)/fstab.smdk4x12 \

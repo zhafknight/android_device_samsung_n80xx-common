@@ -18,3 +18,6 @@ TARGET_SCREEN_DENSITY := 160
 # Recovery
 TARGET_RECOVERY_DENSITY := mdpi
 TARGET_RECOVERY_FSTAB := $(N80XX_PATH)/rootdir/fstab.recovery.n80xx
+
+# SELinux
+BOARD_VENDOR_SEPOLICY_DIRS += $(N80XX_PATH)/selinux/vendor

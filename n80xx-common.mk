@@ -30,6 +30,11 @@ PRODUCT_COPY_FILES += \
     $(N80XX_PATH)/configs/sec_keyboard.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/sec_keyboard.idc \
     $(N80XX_PATH)/configs/sec_keyboard.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/sec_keyboard.kl
 
+# IR
+PRODUCT_PACKAGES += \
+    android.hardware.consumerir.prebuilt.xml \
+    android.hardware.ir-service.samsung
+
 # Lights
 PRODUCT_PACKAGES += \
     android.hardware.light-service.lineage

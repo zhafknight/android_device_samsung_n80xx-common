@@ -8,6 +8,7 @@ N80XX_PATH := device/samsung/n80xx-common
 # Display
 TARGET_SCREEN_HEIGHT := 1024
 TARGET_SCREEN_WIDTH := 600
+TARGET_BOOTANIMATION_HALF_RES := true
 PRODUCT_AAPT_CONFIG := normal large xlarge mdpi
 PRODUCT_AAPT_PREF_CONFIG := mdpi
 

@@ -6,8 +6,8 @@ $(call inherit-product, frameworks/native/build/tablet-10in-xhdpi-2048-dalvik-he
 N80XX_PATH := device/samsung/n80xx-common
 
 # Display
-TARGET_SCREEN_WIDTH := 1280
-TARGET_SCREEN_HEIGHT := 800
+TARGET_SCREEN_HEIGHT := 1024
+TARGET_SCREEN_WIDTH := 600
 PRODUCT_AAPT_CONFIG := normal large xlarge mdpi
 PRODUCT_AAPT_PREF_CONFIG := mdpi
 

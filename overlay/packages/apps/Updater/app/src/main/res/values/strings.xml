@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="updater_server_url" translatable="false">https://raw.githubusercontent.com/zhafknight/ota/master/{device}/LOS24/{device}.json</string>
+    <string name="menu_changelog_url" translatable="false">https://xdaforums.com/t/rom-unofficial-gt-n8000-gt-n8010-gt-n8013-only-alpha-16-2-lineageos-23-2.4805344</string>
+</resources>

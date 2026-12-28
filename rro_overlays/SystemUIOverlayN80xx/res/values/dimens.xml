@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- 48px is sized for xxhdpi; at mdpi it exceeds the 72dp icon view -->
+    <dimen name="lock_icon_padding">18dp</dimen>
+</resources>

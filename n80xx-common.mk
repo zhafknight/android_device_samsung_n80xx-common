@@ -18,6 +18,9 @@ PRODUCT_CHARACTERISTICS := tablet
 # Overlays
 DEVICE_PACKAGE_OVERLAYS += $(N80XX_PATH)/overlay
 
+PRODUCT_PACKAGES += \
+    SystemUIOverlayN80xx
+
 # Audio
 PRODUCT_PACKAGES += \
     ucm2_p4note_conf \

@@ -386,4 +386,37 @@ std::optional<Position> PositionFilter::update(double seconds, double time,
                                2 * kBiasFloor)};
 }
 
+std::array<double, 3> geodeticToEcef(double latitudeDegrees, double longitudeDegrees,
+                                     double altitudeMeters) {
+    constexpr double a = 6378137.0, e2 = 6.6943799901413165e-3;
+    const double lat = latitudeDegrees * kPi / 180, lon = longitudeDegrees * kPi / 180;
+    const double n = a / std::sqrt(1 - e2 * std::sin(lat) * std::sin(lat));
+    return {(n + altitudeMeters) * std::cos(lat) * std::cos(lon),
+            (n + altitudeMeters) * std::cos(lat) * std::sin(lon),
+            (n * (1 - e2) + altitudeMeters) * std::sin(lat)};
+}
+
+std::optional<LookAngles> lookAngles(const Ephemeris& orbit, double time,
+                                     const std::array<double, 3>& receiver) {
+    constexpr double kTypicalRange = 0.072 * kC;
+    const auto now = satellite(orbit, time, kTypicalRange);
+    const auto later = satellite(orbit, time + 1, kTypicalRange);
+    if (!now || !later) return {};
+    Vector los{};
+    for (int i = 0; i < 3; ++i) los[i] = now->satellite[i] - receiver[i];
+    const double range = std::hypot(los[0], los[1], los[2]);
+    const double rangeLater = std::hypot(later->satellite[0] - receiver[0],
+                                         later->satellite[1] - receiver[1],
+                                         later->satellite[2] - receiver[2]);
+    if (!std::isfinite(range) || range < 1e6) return {};
+    const auto f = localFrame({receiver[0], receiver[1], receiver[2], 0});
+    const double radial = std::cos(f.lon) * los[0] + std::sin(f.lon) * los[1];
+    const double up = std::cos(f.lat) * radial + std::sin(f.lat) * los[2];
+    const double east = -std::sin(f.lon) * los[0] + std::cos(f.lon) * los[1];
+    const double north = -std::sin(f.lat) * radial + std::cos(f.lat) * los[2];
+    double azimuth = std::atan2(east, north);
+    if (azimuth < 0) azimuth += 2 * kPi;
+    return LookAngles{std::atan2(up, std::hypot(east, north)), azimuth, rangeLater - range};
+}
+
 }  // namespace bcm47511::navigation

@@ -355,3 +355,33 @@ TEST(GpsPosition, BroadcastSubframes) {
     for (int i = 41; i <= 60; ++i) EXPECT_LT(error(i, three), 40.0) << i;
     EXPECT_FALSE(navigation.track(filter, 200.0, 895816788.999, three));
 }
+
+TEST(Almanac, SemRecords) {
+    constexpr char kSem[] =
+        "2  CURRENT.ALM\n 403 233472\n\n"
+        "1\n80\n0\n"
+        " 2.48098373413086E-03  4.16183471679688E-03 -2.53930920735002E-09\n"
+        " 5.15367236328125E+03 -7.17767357826233E-01  5.35387992858887E-02\n"
+        "-3.81490945816040E-01  9.72747802734375E-05 -7.27595761418343E-12\n0\n12\n\n"
+        "2\n61\n0\n"
+        " 1.75042152404785E-02  5.63430786132812E-03 -2.52111931331456E-09\n"
+        " 5.15362158203125E+03 -7.69097208976746E-01 -2.04113960266113E-01\n"
+        " 1.00000000000000E+00  0.00000000000000E+00  0.00000000000000E+00\n63\n11\n";
+    const double toa = 2451 * 604800.0 + 233472.0;
+    const auto records = parseSemAlmanac(kSem, toa + 86400.0);
+    ASSERT_EQ(records.size(), 2u);
+    EXPECT_EQ(records[0].prn, 1);
+    EXPECT_DOUBLE_EQ(records[0].toe, toa);
+    EXPECT_NEAR(records[0].sqrtA, 5153.672, 1e-3);
+    EXPECT_NEAR(records[0].i0, (0.3 + 4.16183471679688e-3) * M_PI, 1e-12);
+    EXPECT_EQ(records[0].health, 0);
+    EXPECT_EQ(records[1].health, 63);
+    EXPECT_TRUE(parseSemAlmanac(kSem, toa + 90 * 86400.0).empty());
+    EXPECT_TRUE(parseSemAlmanac("32 X\n403 233472\n1\n", toa).empty());
+
+    const auto look = lookAngles(records[0], toa, geodeticToEcef(0.0, 0.0, 0.0));
+    ASSERT_TRUE(look.has_value());
+    EXPECT_GE(look->azimuth, 0.0);
+    EXPECT_LT(look->azimuth, 2 * M_PI);
+    EXPECT_LT(std::abs(look->rangeRate), 1000.0);
+}

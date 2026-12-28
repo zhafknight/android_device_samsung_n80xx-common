@@ -40,6 +40,18 @@ std::optional<Position> solveGpsL1(double receiveTime, const std::vector<Observa
                                    const std::vector<Ephemeris>& ephemerides,
                                    const std::optional<Ionosphere>& ionosphere);
 
+struct LookAngles {
+    double elevation, azimuth;
+    double rangeRate;  // m/s, positive when the satellite recedes
+};
+
+std::array<double, 3> geodeticToEcef(double latitudeDegrees, double longitudeDegrees,
+                                     double altitudeMeters);
+
+// Works for ephemeris and almanac records alike.
+std::optional<LookAngles> lookAngles(const Ephemeris& orbit, double time,
+                                     const std::array<double, 3>& receiver);
+
 // Position/velocity filter on raw pseudoranges. Keeps going on three satellites.
 class PositionFilter {
    public:

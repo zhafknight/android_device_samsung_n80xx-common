@@ -6,6 +6,8 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string_view>
+#include <vector>
 
 namespace bcm47511::navigation {
 
@@ -22,8 +24,14 @@ class GpsNavigation {
                                   double receiveTime,
                                   const std::vector<Observation>& observations) const;
 
-   private:
     std::vector<Ephemeris> ephemerides() const;
+    const Ephemeris* ephemeris(int prn) const;
+    void restore(const std::vector<Ephemeris>& records, const std::optional<Ionosphere>& ion,
+                 double ionTime);
+    const std::optional<Ionosphere>& storedIonosphere() const { return ionosphere_; }
+    double storedIonosphereTime() const { return ionosphereTime_; }
+
+   private:
     std::optional<Ionosphere> ionosphere(double time) const;
 
     struct Satellite {
@@ -34,5 +42,9 @@ class GpsNavigation {
     std::optional<Ionosphere> ionosphere_;
     double ionosphereTime_ = 0;
 };
+
+// SEM almanac text (e.g. the USCG current_sem.al3). Records get fitHours 0, so the
+// position solver never takes them for ephemerides.
+std::vector<Ephemeris> parseSemAlmanac(std::string_view text, double referenceGpsSeconds);
 
 }  // namespace bcm47511::navigation

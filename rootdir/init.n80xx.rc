@@ -26,6 +26,10 @@ on early-boot
     mkdir /config/usb_gadget/g1/configs/b.1/strings/0x409 0770 system system
     chown system system /config/usb_gadget/g1/configs/b.1/strings/0x409
     chown system system /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration
+    chown system system /sys/class/power_supply/smb347-usb/charge_control_start_threshold
+    chmod 0664 /sys/class/power_supply/smb347-usb/charge_control_start_threshold
+    chown system system /sys/class/power_supply/smb347-usb/charge_control_end_threshold
+    chmod 0664 /sys/class/power_supply/smb347-usb/charge_control_end_threshold
     chown system graphics /sys/class/backlight/backlight/brightness
     chmod 0664 /sys/class/backlight/backlight/brightness
     chown system graphics /sys/class/backlight/backlight/bl_power

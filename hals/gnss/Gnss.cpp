@@ -194,7 +194,7 @@ class Gnss final : public BnGnss {
     Status injectBestLocation(const GnssLocation&) override { return Status::ok(); }
 
     Status deleteAidingData(GnssAidingData) override {
-        receiver_.deleteAidingData();
+        receiver_.deleteAidingData(true, true, true);
         return Status::ok();
     }
 

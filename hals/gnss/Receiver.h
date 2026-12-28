@@ -47,6 +47,7 @@ struct SvStatus {
     float elevationDeg;
     float azimuthDeg;
     bool hasEphemeris;
+    bool hasAlmanac;
     bool usedInFix;
 };
 
@@ -76,7 +77,12 @@ class Receiver {
     int start(ReceiverCallbacks callbacks);
     void stop();
     void injectTime(int64_t unixTimeMs, int64_t elapsedRealtimeMs);
-    void deleteAidingData();
+    void injectLocation(double latitudeDegrees, double longitudeDegrees, double altitudeMeters,
+                        double accuracyMeters, int64_t unixTimeMs);
+    bool injectAlmanac(const std::vector<uint8_t>& data);
+    bool needsAlmanac();
+    bool needsLocation();
+    void deleteAidingData(bool ephemeris, bool almanac, bool position);
     void setSvStatusEnabled(bool enabled);
     void setNmeaEnabled(bool enabled);
     void setMinIntervalMs(int32_t intervalMs);
@@ -112,7 +118,24 @@ class Receiver {
         uint8_t bestMag = 0;
         uint8_t dwells = 0;
         uint32_t bestCodePhase = 0;
+        uint32_t trackCarrier = 0;
+        double trackStartGps = 0.0;
+        bool clockSampled = false;
         LnavAssembler lnav;
+    };
+
+    struct SearchTarget {
+        uint8_t prn;
+        double dopplerHz;
+        double elevation;
+    };
+
+    struct SkyEntry {
+        bool valid = false;
+        bool fromEphemeris = false;
+        float elevationDeg = 0.0f;
+        float azimuthDeg = 0.0f;
+        double dopplerHz = 0.0;
     };
 
     static constexpr uint8_t kSlotCold = 1;
@@ -126,7 +149,14 @@ class Receiver {
     void pollStatus(int fd);
     void handleSearchReport(int fd, size_t idx, const EcpuFrame& frame);
     void rawLog(const char* dir, const uint8_t* data, size_t size);
-    void startSearch(int fd, size_t idx, uint8_t prn, uint8_t slot);
+    void startSearch(int fd, size_t idx, uint8_t prn, uint8_t slot, uint32_t carrier);
+    uint32_t searchCarrier(double dopplerHz) const;
+    const navigation::Ephemeris* orbitFor(int prn, double gpsSeconds, bool* fromEphemeris) const;
+    void updateSky();
+    void sampleClock(Channel& ch);
+    void updateClock(double sampleHz);
+    void loadAssist();
+    void saveAssist();
     void startTrack(int fd, size_t idx);
     void stopChannel(int fd, size_t idx);
     void scheduleChannels(int fd);
@@ -137,6 +167,7 @@ class Receiver {
     uint64_t unwrapHsClk(uint32_t hsClk);
     double currentGpsSeconds() const;
     void runLoop();
+    void stopLocked();
 
     FrequencyPlan plan_{};
     EcpuEncoder encoder_;
@@ -168,6 +199,30 @@ class Receiver {
     uint64_t searchCount_ = 0;
     uint8_t bestMagSeen_ = 0;
     uint8_t bestMagPrn_ = 0;
+    std::array<uint8_t, 33> searchAttempts_{};
+    std::vector<SearchTarget> searchPlan_;
+    std::array<SkyEntry, 33> sky_{};
+    uint32_t nextSkyMs_ = 0;
+    bool deepSlotLoaded_ = false;
+    bool sessionFixed_ = false;
+    bool assistDirty_ = false;
+    int64_t lastSaveMs_ = 0;
+
+    // Shared with binder threads.
+    mutable std::mutex assistMutex_;
+    std::mutex lifecycleMutex_;
+    bool assistLoaded_ = false;
+    bool restored_ = false;
+    std::vector<navigation::Ephemeris> almanac_;
+    std::vector<navigation::Ephemeris> savedEphemerides_;
+    std::optional<navigation::Ionosphere> savedIonosphere_;
+    double savedIonosphereTime_ = 0.0;
+    std::array<double, 3> refPos_{};
+    double refPosGps_ = 0.0;
+    double refPosSigma_ = 0.0;
+    bool hasRefPos_ = false;
+    double clockHz_ = -3520.0;  // crystal offset seen in the 2026-12-24 capture
+    unsigned clockSamples_ = 0;
     uint32_t candidates_ = 0;
     uint32_t bestSnr10_ = 0;
     FILE* raw_ = nullptr;

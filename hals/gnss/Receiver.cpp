@@ -13,6 +13,8 @@
 #include <cstdio>
 #include <cstring>
 #include <sstream>
+#include <string_view>
+#include <type_traits>
 
 namespace bcm47511 {
 namespace {
@@ -27,6 +29,31 @@ constexpr double kChipSec = 1.0 / 1.023e6;
 constexpr uint8_t kBadBitsUnusable = 20;
 constexpr uint32_t kLostBlocksMax = 45;
 constexpr double kRangeSigma = 15.0;
+constexpr double kL1Wavelength = kSpeedOfLight / kGpsL1Hz;
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kEphemerisPlanAge = 4 * 3600.0;
+constexpr double kAlmanacMaxAge = 21 * 86400.0;
+constexpr char kAssistPath[] = "/data/vendor/gnss/assist.bin";
+constexpr char kAssistTmpPath[] = "/data/vendor/gnss/assist.bin.tmp";
+constexpr uint32_t kAssistMagic = 0x41473834u;
+constexpr uint32_t kAssistVersion = 1;
+
+struct AssistFileHeader {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t ephemerisCount;
+    uint32_t almanacCount;
+    double clockHz;
+    double refPos[3];
+    double refPosGps;
+    double refPosSigma;
+    uint32_t hasRefPos;
+    uint32_t hasIonosphere;
+    double ionosphereTime;
+    double alpha[4];
+    double beta[4];
+};
+static_assert(std::is_trivially_copyable_v<navigation::Ephemeris>);
 
 // Correlator powers: 12-bit mantissa, 4-bit negative exponent (0..7 wrap to 16..23).
 double tapValue(uint32_t v) {
@@ -263,7 +290,7 @@ int Receiver::initBaseband(int fd) {
     return 0;
 }
 
-void Receiver::startSearch(int fd, size_t idx, uint8_t prn, uint8_t slot) {
+void Receiver::startSearch(int fd, size_t idx, uint8_t prn, uint8_t slot, uint32_t carrier) {
     auto& ch = channels_[idx];
     ch.state = ChannelState::Searching;
     ch.prn = prn;
@@ -282,7 +309,7 @@ void Receiver::startSearch(int fd, size_t idx, uint8_t prn, uint8_t slot) {
 
     const uint8_t ecpuCh = static_cast<uint8_t>(0x21u + idx);
     const uint32_t w[2] = {
-        plan_.w0If,
+        carrier,
         ((uint32_t(slot) & 0xfu) << 28) | ((uint32_t(prn) & 0x3fu) << 16) | 0x33u,
     };
     sendEcpu(fd, ecpuCh, 0x03, w, 2);
@@ -331,6 +358,10 @@ void Receiver::startTrack(int fd, size_t idx) {
     ch.hasLatch = false;
     ch.txRate = 1.0;
     ch.lnav.reset();
+    ch.trackCarrier = carrier;
+    ch.trackStartGps = currentGpsSeconds();
+    ch.clockSampled = false;
+    sampleClock(ch);
 }
 
 void Receiver::stopChannel(int fd, size_t idx) {
@@ -348,19 +379,186 @@ void Receiver::scheduleChannels(int fd) {
         }
         return false;
     };
+    auto useDeepSlot = [&] {
+        if (!deepSlotLoaded_) loadSlot(fd, kSlotDeep);
+        deepSlotLoaded_ = true;
+    };
 
     for (size_t i = 0; i < kNumChannels; ++i) {
         if (channels_[i].state != ChannelState::Idle) continue;
+        bool started = false;
+        for (const auto& t : searchPlan_) {
+            if (prnActive(t.prn)) continue;
+            const bool retry = searchAttempts_[t.prn]++ > 0;
+            if (retry) useDeepSlot();
+            startSearch(fd, i, t.prn, retry ? kSlotDeep : kSlotCold, searchCarrier(t.dopplerHz));
+            started = true;
+            break;
+        }
+        if (started) continue;
         for (uint8_t tries = 0; tries < 32; ++tries) {
             const uint8_t prn = nextSearchPrn_;
             nextSearchPrn_ = (nextSearchPrn_ % 32u) + 1u;
-            if (prn == 1 && ++searchPasses_ == 2) loadSlot(fd, kSlotDeep);
+            if (prn == 1 && ++searchPasses_ == 2) useDeepSlot();
             if (!prnActive(prn)) {
-                startSearch(fd, i, prn, searchPasses_ > 1 ? kSlotDeep : kSlotCold);
+                startSearch(fd, i, prn, searchPasses_ > 1 ? kSlotDeep : kSlotCold,
+                            searchCarrier(0.0));
                 break;
             }
         }
     }
+}
+
+uint32_t Receiver::searchCarrier(double dopplerHz) const {
+    double clock;
+    {
+        std::lock_guard lock(assistMutex_);
+        clock = clockHz_;
+    }
+    // High-side LO: a positive Doppler lowers the IF.
+    return plan_.w0If +
+           static_cast<uint32_t>(static_cast<int32_t>(std::lround(plan_.scale * (clock - dopplerHz))));
+}
+
+const navigation::Ephemeris* Receiver::orbitFor(int prn, double gpsSeconds,
+                                                bool* fromEphemeris) const {
+    if (const auto* e = navigation_.ephemeris(prn);
+        e && std::abs(gpsSeconds - e->toe) < kEphemerisPlanAge) {
+        *fromEphemeris = true;
+        return e;
+    }
+    *fromEphemeris = false;
+    const navigation::Ephemeris* best = nullptr;
+    for (const auto& a : almanac_) {
+        const double age = std::abs(gpsSeconds - a.toe);
+        if (a.prn == prn && age < kAlmanacMaxAge && (!best || age < std::abs(gpsSeconds - best->toe)))
+            best = &a;
+    }
+    return best;
+}
+
+void Receiver::updateSky() {
+    std::lock_guard lock(assistMutex_);
+    sky_.fill({});
+    searchPlan_.clear();
+    if (!hasRefPos_) return;
+    const double now = currentGpsSeconds();
+    for (int prn = 1; prn <= 32; ++prn) {
+        bool fromEphemeris = false;
+        const auto* orbit = orbitFor(prn, now, &fromEphemeris);
+        if (!orbit || orbit->health != 0) continue;
+        const auto look = navigation::lookAngles(*orbit, now, refPos_);
+        if (!look) continue;
+        auto& s = sky_[prn];
+        s.valid = true;
+        s.fromEphemeris = fromEphemeris;
+        s.elevationDeg = static_cast<float>(look->elevation * 180.0 / kPi);
+        s.azimuthDeg = static_cast<float>(look->azimuth * 180.0 / kPi);
+        s.dopplerHz = -look->rangeRate / kL1Wavelength;
+        if (look->elevation > 0.0)
+            searchPlan_.push_back({static_cast<uint8_t>(prn), s.dopplerHz, look->elevation});
+    }
+    std::sort(searchPlan_.begin(), searchPlan_.end(),
+              [](const SearchTarget& a, const SearchTarget& b) { return a.elevation > b.elevation; });
+}
+
+void Receiver::sampleClock(Channel& ch) {
+    if (ch.clockSampled || ch.prn < 1 || ch.prn > 32) return;
+    double dopplerHz = 0.0;
+    {
+        std::lock_guard lock(assistMutex_);
+        if (!hasRefPos_ || refPosSigma_ > 50000.0) return;
+        bool fromEphemeris = false;
+        const auto* orbit = orbitFor(ch.prn, ch.trackStartGps, &fromEphemeris);
+        if (!orbit) return;
+        const auto look = navigation::lookAngles(*orbit, ch.trackStartGps, refPos_);
+        if (!look) return;
+        dopplerHz = -look->rangeRate / kL1Wavelength;
+    }
+    const auto offset = static_cast<int32_t>(ch.trackCarrier - plan_.w0If);
+    updateClock(offset / plan_.scale + dopplerHz);
+    ch.clockSampled = true;
+}
+
+void Receiver::updateClock(double sampleHz) {
+    std::lock_guard lock(assistMutex_);
+    if (!std::isfinite(sampleHz) || (clockSamples_ >= 3 && std::abs(sampleHz - clockHz_) > 1500.0))
+        return;
+    clockHz_ += (clockSamples_ < 2 ? 0.5 : 0.2) * (sampleHz - clockHz_);
+    ++clockSamples_;
+    assistDirty_ = true;
+}
+
+void Receiver::loadAssist() {
+    if (assistLoaded_) return;
+    assistLoaded_ = true;
+    FILE* f = std::fopen(kAssistPath, "rbe");
+    if (!f) return;
+    AssistFileHeader hdr{};
+    bool ok = std::fread(&hdr, sizeof(hdr), 1, f) == 1 && hdr.magic == kAssistMagic &&
+              hdr.version == kAssistVersion && hdr.ephemerisCount <= 32 && hdr.almanacCount <= 32;
+    std::vector<navigation::Ephemeris> eph(ok ? hdr.ephemerisCount : 0);
+    std::vector<navigation::Ephemeris> alm(ok ? hdr.almanacCount : 0);
+    ok = ok && std::fread(eph.data(), sizeof(navigation::Ephemeris), eph.size(), f) == eph.size() &&
+         std::fread(alm.data(), sizeof(navigation::Ephemeris), alm.size(), f) == alm.size();
+    std::fclose(f);
+    if (!ok) return;
+    savedEphemerides_ = std::move(eph);
+    almanac_ = std::move(alm);
+    if (std::isfinite(hdr.clockHz) && std::abs(hdr.clockHz) < 20000.0) clockHz_ = hdr.clockHz;
+    if (hdr.hasRefPos && std::isfinite(hdr.refPos[0])) {
+        refPos_ = {hdr.refPos[0], hdr.refPos[1], hdr.refPos[2]};
+        refPosGps_ = hdr.refPosGps;
+        refPosSigma_ = hdr.refPosSigma;
+        hasRefPos_ = true;
+    }
+    if (hdr.hasIonosphere) {
+        navigation::Ionosphere ion{};
+        std::copy(std::begin(hdr.alpha), std::end(hdr.alpha), ion.alpha.begin());
+        std::copy(std::begin(hdr.beta), std::end(hdr.beta), ion.beta.begin());
+        savedIonosphere_ = ion;
+        savedIonosphereTime_ = hdr.ionosphereTime;
+    }
+}
+
+// Runs on the worker thread, or with no worker running.
+void Receiver::saveAssist() {
+    AssistFileHeader hdr{};
+    hdr.magic = kAssistMagic;
+    hdr.version = kAssistVersion;
+    std::vector<navigation::Ephemeris> eph, alm;
+    std::optional<navigation::Ionosphere> ion;
+    {
+        std::lock_guard lock(assistMutex_);
+        loadAssist();
+        eph = restored_ ? navigation_.ephemerides() : savedEphemerides_;
+        ion = restored_ ? navigation_.storedIonosphere() : savedIonosphere_;
+        hdr.ionosphereTime = restored_ ? navigation_.storedIonosphereTime() : savedIonosphereTime_;
+        alm = almanac_;
+        hdr.clockHz = clockHz_;
+        hdr.hasRefPos = hasRefPos_;
+        std::copy(refPos_.begin(), refPos_.end(), hdr.refPos);
+        hdr.refPosGps = refPosGps_;
+        hdr.refPosSigma = refPosSigma_;
+        assistDirty_ = false;
+    }
+    if (ion) {
+        hdr.hasIonosphere = 1;
+        std::copy(ion->alpha.begin(), ion->alpha.end(), hdr.alpha);
+        std::copy(ion->beta.begin(), ion->beta.end(), hdr.beta);
+    }
+    hdr.ephemerisCount = static_cast<uint32_t>(eph.size());
+    hdr.almanacCount = static_cast<uint32_t>(alm.size());
+    lastSaveMs_ = nowBoottimeNs() / 1000000LL;
+
+    FILE* f = std::fopen(kAssistTmpPath, "wbe");
+    if (!f) return;
+    bool ok = std::fwrite(&hdr, sizeof(hdr), 1, f) == 1 &&
+              std::fwrite(eph.data(), sizeof(navigation::Ephemeris), eph.size(), f) == eph.size() &&
+              std::fwrite(alm.data(), sizeof(navigation::Ephemeris), alm.size(), f) == alm.size();
+    ok = std::fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
+    std::fclose(f);
+    if (!ok || std::rename(kAssistTmpPath, kAssistPath) != 0) std::remove(kAssistTmpPath);
 }
 
 uint64_t Receiver::unwrapHsClk(uint32_t hsClk) {
@@ -411,8 +609,11 @@ void Receiver::handleTrackPacket(int fd, size_t idx, const EcpuFrame& frame) {
             const double sent =
                 tow + kSecondsPerWeek * std::round((refGpsSec - tow) / kSecondsPerWeek);
             if (navigation_.ingestSubframe(ch.prn, sf->data, sent) && ch.prn >= 1 &&
-                ch.prn <= 32)
+                ch.prn <= 32) {
                 hasEphemeris_[ch.prn - 1] = true;
+                std::lock_guard lock(assistMutex_);
+                assistDirty_ = true;
+            }
         }
     };
     for (long s = 1; s < seconds && s < 30; ++s)
@@ -506,6 +707,19 @@ void Receiver::trySolveAndReport() {
                     usedPrns,
                 };
                 ++fixCount_;
+                {
+                    std::lock_guard lock(assistMutex_);
+                    refPos_ = pos->ecefMeters;
+                    refPosGps_ = corrGps;
+                    refPosSigma_ = std::max(10.0, pos->horizontalAccuracyMeters);
+                    hasRefPos_ = true;
+                }
+                if (!sessionFixed_) {
+                    sessionFixed_ = true;
+                    nextSkyMs_ = 0;
+                    for (auto& ch : channels_)
+                        if (ch.state == ChannelState::Tracking) sampleClock(ch);
+                }
             }
         }
     }
@@ -521,13 +735,24 @@ void Receiver::trySolveAndReport() {
         }
         for (bool e : hasEphemeris_)
             if (e) ++ephCount;
+        double clockHz;
+        size_t almCount;
+        bool hasPos;
+        {
+            std::lock_guard assistLock(assistMutex_);
+            clockHz = clockHz_;
+            almCount = almanac_.size();
+            hasPos = hasRefPos_;
+        }
         std::ostringstream oss;
         oss << "BCM47511A0 ECPU active (ASIC 0x" << std::hex << asicId_ << std::dec
             << ", hb=" << heartbeatCount_ << ", searching=" << searching
             << ", tracking=" << tracking << ", eph=" << ephCount << ", fixes=" << fixCount_
             << ", searches=" << searchCount_ << ", peak=" << unsigned(bestMagSeen_) << "@PRN"
             << unsigned(bestMagPrn_) << ", candidates=" << candidates_ << ", snr="
-            << bestSnr10_ / 10 << "." << bestSnr10_ % 10 << ")";
+            << bestSnr10_ / 10 << "." << bestSnr10_ % 10 << ", clk=" << std::lround(clockHz)
+            << "Hz, alm=" << almCount << ", plan=" << searchPlan_.size()
+            << ", pos=" << (hasPos ? "yes" : "no") << ")";
         statusSummary_ = oss.str();
     }
 
@@ -541,10 +766,19 @@ void Receiver::trySolveAndReport() {
 
     if (svStatusEnabled_.load() && cbs.onSvStatus) {
         std::vector<SvStatus> svs;
+        std::array<bool, 33> listed{};
         for (const auto& ch : channels_) {
             if (ch.state != ChannelState::Tracking || ch.prn < 1 || ch.prn > 32) continue;
             const bool used = std::find(usedPrns.begin(), usedPrns.end(), ch.prn) != usedPrns.end();
-            svs.push_back({ch.prn, ch.cn0DbHz, 0.0f, 0.0f, hasEphemeris_[ch.prn - 1], used});
+            const auto& s = sky_[ch.prn];
+            svs.push_back({ch.prn, ch.cn0DbHz, s.elevationDeg, s.azimuthDeg,
+                           hasEphemeris_[ch.prn - 1], s.valid, used});
+            listed[ch.prn] = true;
+        }
+        for (int prn = 1; prn <= 32; ++prn) {
+            const auto& s = sky_[prn];
+            if (listed[prn] || !s.valid || s.elevationDeg <= 0.0f) continue;
+            svs.push_back({prn, 0.0f, s.elevationDeg, s.azimuthDeg, s.fromEphemeris, true, false});
         }
         cbs.onSvStatus(svs);
     }
@@ -586,8 +820,19 @@ void Receiver::handleHeartbeat(int fd, const EcpuFrame& frame) {
             stopChannel(fd, i);
         }
     }
+    if (lastHbMs_ >= nextSkyMs_) {
+        updateSky();
+        nextSkyMs_ = lastHbMs_ + 10000u;
+    }
     scheduleChannels(fd);
     trySolveAndReport();
+
+    bool dirty;
+    {
+        std::lock_guard lock(assistMutex_);
+        dirty = assistDirty_;
+    }
+    if (dirty && nowBoottimeNs() / 1000000LL - lastSaveMs_ > 30000) saveAssist();
 }
 
 void Receiver::handleFrame(int fd, const EcpuFrame& frame) {
@@ -689,7 +934,22 @@ void Receiver::runLoop() {
 }
 
 int Receiver::start(ReceiverCallbacks callbacks) {
-    stop();
+    std::lock_guard life(lifecycleMutex_);
+    stopLocked();
+    {
+        std::lock_guard lock(assistMutex_);
+        loadAssist();
+        if (!restored_) {
+            navigation_.restore(savedEphemerides_, savedIonosphere_, savedIonosphereTime_);
+            const double now = currentGpsSeconds();
+            for (const auto& e : savedEphemerides_)
+                if (e.prn >= 1 && e.prn <= 32 && std::abs(now - e.toe) < 7200.0)
+                    hasEphemeris_[e.prn - 1] = true;
+            savedEphemerides_.clear();
+            restored_ = true;
+        }
+        clockSamples_ = 0;
+    }
 
     int fd = open("/dev/gnss0", O_RDWR | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) {
@@ -751,6 +1011,12 @@ int Receiver::start(ReceiverCallbacks callbacks) {
         hsClkFull_ = 0;
         lastFixReportMs_ = 0;
         for (auto& ch : channels_) ch = Channel{};
+        searchAttempts_.fill(0);
+        searchPlan_.clear();
+        sky_.fill({});
+        nextSkyMs_ = 0;
+        deepSlotLoaded_ = false;
+        sessionFixed_ = false;
         nextSearchPrn_ = 1;
         searchPasses_ = 0;
         searchCount_ = 0;
@@ -769,6 +1035,12 @@ int Receiver::start(ReceiverCallbacks callbacks) {
 }
 
 void Receiver::stop() {
+    std::lock_guard life(lifecycleMutex_);
+    stopLocked();
+}
+
+void Receiver::stopLocked() {
+    const bool wasRunning = worker_.joinable();
     running_.store(false);
     if (wakePipe_[1] >= 0) {
         const uint8_t b = 1;
@@ -793,6 +1065,7 @@ void Receiver::stop() {
             p = -1;
         }
     }
+    if (wasRunning) saveAssist();
     std::lock_guard lock(stateMutex_);
     statusSummary_ = "Stopped";
 }
@@ -803,10 +1076,69 @@ void Receiver::injectTime(int64_t unixTimeMs, int64_t elapsedRealtimeMs) {
     hasInjectedTime_ = true;
 }
 
-void Receiver::deleteAidingData() {
-    std::lock_guard lock(stateMutex_);
-    navigation_ = navigation::GpsNavigation{};
-    hasEphemeris_.fill(false);
+void Receiver::injectLocation(double latitudeDegrees, double longitudeDegrees,
+                              double altitudeMeters, double accuracyMeters, int64_t unixTimeMs) {
+    if (!std::isfinite(latitudeDegrees) || !std::isfinite(longitudeDegrees) ||
+        !(accuracyMeters > 0.0) || accuracyMeters > 100000.0)
+        return;
+    const double gps = unixTimeMs * 1e-3 - kGpsEpochUnixSec + kGpsUtcLeapSec;
+    std::lock_guard lock(assistMutex_);
+    loadAssist();
+    if (hasRefPos_ && refPosSigma_ <= accuracyMeters && gps - refPosGps_ < 600.0) return;
+    refPos_ = navigation::geodeticToEcef(latitudeDegrees, longitudeDegrees,
+                                        std::isfinite(altitudeMeters) ? altitudeMeters : 0.0);
+    refPosGps_ = gps;
+    refPosSigma_ = accuracyMeters;
+    hasRefPos_ = true;
+    assistDirty_ = true;
+}
+
+bool Receiver::injectAlmanac(const std::vector<uint8_t>& data) {
+    auto records = navigation::parseSemAlmanac(
+        std::string_view(reinterpret_cast<const char*>(data.data()), data.size()),
+        currentGpsSeconds());
+    if (records.size() < 24) return false;
+    std::lock_guard life(lifecycleMutex_);
+    {
+        std::lock_guard lock(assistMutex_);
+        loadAssist();
+        almanac_ = std::move(records);
+        assistDirty_ = true;
+    }
+    if (!running_.load()) saveAssist();
+    return true;
+}
+
+bool Receiver::needsAlmanac() {
+    std::lock_guard lock(assistMutex_);
+    loadAssist();
+    double newest = 0.0;
+    for (const auto& a : almanac_) newest = std::max(newest, a.toe);
+    return almanac_.size() < 24 || currentGpsSeconds() - newest > 3 * 86400.0;
+}
+
+bool Receiver::needsLocation() {
+    std::lock_guard lock(assistMutex_);
+    loadAssist();
+    return !hasRefPos_ || currentGpsSeconds() - refPosGps_ > 3600.0;
+}
+
+void Receiver::deleteAidingData(bool ephemeris, bool almanac, bool position) {
+    std::lock_guard life(lifecycleMutex_);
+    {
+        std::lock_guard lock(assistMutex_);
+        loadAssist();
+        if (ephemeris) {
+            navigation_ = navigation::GpsNavigation{};
+            hasEphemeris_.fill(false);
+            savedEphemerides_.clear();
+            savedIonosphere_.reset();
+        }
+        if (almanac) almanac_.clear();
+        if (position) hasRefPos_ = false;
+        assistDirty_ = true;
+    }
+    if (!running_.load()) saveAssist();
 }
 
 void Receiver::setSvStatusEnabled(bool enabled) { svStatusEnabled_.store(enabled); }

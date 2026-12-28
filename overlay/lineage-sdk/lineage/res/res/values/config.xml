@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Default charging control mode: limit -->
+    <integer name="config_defaultChargingControlMode">3</integer>
+
+    <!-- Default charging limit -->
+    <integer name="config_defaultChargingControlLimit">90</integer>
+
+    <!-- Resume charging 2% below the limit -->
+    <integer name="config_chargingControlBatteryRechargeMargin">2</integer>
+</resources>

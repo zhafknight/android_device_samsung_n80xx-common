@@ -60,4 +60,10 @@
         <item>240</item>
         <item>255</item>
     </integer-array>
+
+    <!-- GNSS: GPS almanac from the US Coast Guard (NAVCEN) for assisted search -->
+    <string-array name="config_gnssParameters" translatable="false">
+        <item>LONGTERM_PSDS_SERVER_1=https://navcen.uscg.gov/sites/default/files/gps/almanac/current_sem.al3</item>
+        <item>ENABLE_PSDS_PERIODIC_DOWNLOAD=1</item>
+    </string-array>
 </resources>

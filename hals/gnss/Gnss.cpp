@@ -8,6 +8,7 @@
 #include <aidl/android/hardware/gnss/BnGnssDebug.h>
 #include <aidl/android/hardware/gnss/BnGnssMeasurementInterface.h>
 #include <aidl/android/hardware/gnss/BnGnssPowerIndication.h>
+#include <aidl/android/hardware/gnss/BnGnssPsds.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 #include <log/log.h>
@@ -63,10 +64,49 @@ class Debug final : public BnGnssDebug {
     }
 };
 
+class Psds final : public BnGnssPsds {
+   public:
+    explicit Psds(bcm47511::Receiver& receiver) : receiver_(receiver) {}
+
+    Status injectPsdsData(PsdsType type, const std::vector<uint8_t>& data) override {
+        if (type != PsdsType::LONG_TERM || !receiver_.injectAlmanac(data)) {
+            ALOGW("Rejected PSDS type %d (%zu bytes)", static_cast<int>(type), data.size());
+            return invalidArgument();
+        }
+        ALOGI("Almanac injected (%zu bytes)", data.size());
+        return Status::ok();
+    }
+
+    Status setCallback(const std::shared_ptr<IGnssPsdsCallback>& cb) override {
+        if (!cb) return invalidArgument();
+        {
+            std::lock_guard lock(mutex_);
+            callback_ = cb;
+        }
+        requestIfStale();
+        return Status::ok();
+    }
+
+    void requestIfStale() {
+        std::shared_ptr<IGnssPsdsCallback> cb;
+        {
+            std::lock_guard lock(mutex_);
+            cb = callback_;
+        }
+        if (cb && receiver_.needsAlmanac()) cb->downloadRequestCb(PsdsType::LONG_TERM);
+    }
+
+   private:
+    bcm47511::Receiver& receiver_;
+    std::mutex mutex_;
+    std::shared_ptr<IGnssPsdsCallback> callback_;
+};
+
 class Gnss final : public BnGnss {
     std::mutex mutex_;
     std::shared_ptr<IGnssCallback> callback_;
     bcm47511::Receiver receiver_;
+    std::shared_ptr<Psds> psds_ = SharedRefBase::make<Psds>(receiver_);
 
     std::shared_ptr<IGnssCallback> getCallback() {
         std::lock_guard lock(mutex_);
@@ -140,6 +180,8 @@ class Gnss final : public BnGnss {
                 info.svFlag = static_cast<int32_t>(IGnssCallback::GnssSvFlags::HAS_CARRIER_FREQUENCY);
                 if (s.hasEphemeris)
                     info.svFlag |= static_cast<int32_t>(IGnssCallback::GnssSvFlags::HAS_EPHEMERIS_DATA);
+                if (s.hasAlmanac)
+                    info.svFlag |= static_cast<int32_t>(IGnssCallback::GnssSvFlags::HAS_ALMANAC_DATA);
                 if (s.usedInFix)
                     info.svFlag |= static_cast<int32_t>(IGnssCallback::GnssSvFlags::USED_IN_FIX);
                 list.push_back(std::move(info));
@@ -150,6 +192,9 @@ class Gnss final : public BnGnss {
             auto current = getCallback();
             if (current) current->gnssNmeaCb(timestampMs, sentence);
         };
+
+        if (receiver_.needsLocation()) cb->gnssRequestLocationCb(true, false);
+        psds_->requestIfStale();
 
         const int err = receiver_.start(std::move(cbs));
         if (err) {
@@ -190,11 +235,25 @@ class Gnss final : public BnGnss {
         return Status::ok();
     }
 
-    Status injectLocation(const GnssLocation&) override { return Status::ok(); }
-    Status injectBestLocation(const GnssLocation&) override { return Status::ok(); }
+    Status injectLocation(const GnssLocation& location) override {
+        if (location.gnssLocationFlags & GnssLocation::HAS_LAT_LONG &&
+            location.gnssLocationFlags & GnssLocation::HAS_HORIZONTAL_ACCURACY)
+            receiver_.injectLocation(
+                location.latitudeDegrees, location.longitudeDegrees,
+                location.gnssLocationFlags & GnssLocation::HAS_ALTITUDE ? location.altitudeMeters
+                                                                        : 0.0,
+                location.horizontalAccuracyMeters, location.timestampMillis);
+        return Status::ok();
+    }
+    Status injectBestLocation(const GnssLocation& location) override {
+        return injectLocation(location);
+    }
 
-    Status deleteAidingData(GnssAidingData) override {
-        receiver_.deleteAidingData(true, true, true);
+    Status deleteAidingData(GnssAidingData data) override {
+        const auto flags = static_cast<int32_t>(data);
+        receiver_.deleteAidingData(flags & static_cast<int32_t>(GnssAidingData::EPHEMERIS),
+                                   flags & static_cast<int32_t>(GnssAidingData::ALMANAC),
+                                   flags & static_cast<int32_t>(GnssAidingData::POSITION));
         return Status::ok();
     }
 
@@ -231,7 +290,10 @@ class Gnss final : public BnGnss {
         *out = SharedRefBase::make<Debug>();
         return Status::ok();
     }
-    Status getExtensionPsds(std::shared_ptr<IGnssPsds>*) override { return unsupported(); }
+    Status getExtensionPsds(std::shared_ptr<IGnssPsds>* out) override {
+        *out = psds_;
+        return Status::ok();
+    }
     Status getExtensionGnssBatching(std::shared_ptr<IGnssBatching>*) override {
         return unsupported();
     }
